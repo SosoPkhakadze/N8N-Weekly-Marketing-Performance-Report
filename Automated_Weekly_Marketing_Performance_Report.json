@@ -1,0 +1,438 @@
+{
+  "name": "AI-Powered Marketing Performance Automator",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -240,
+        100
+      ],
+      "id": "b11431ba-05a7-4c73-b268-3e0debac3d36",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID_HERE",
+          "mode": "list",
+          "cachedResultName": "",
+          "cachedResultUrl": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "YOUR_SHEET_NAME_HERE",
+          "mode": "url"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        -20,
+        100
+      ],
+      "id": "f15a4c62-f357-4c88-b970-86f0e401ec86",
+      "name": "Google Sheets",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4-turbo",
+          "mode": "list",
+          "cachedResultName": "GPT-4-TURBO"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "={{ $json.prompt }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [
+        1080,
+        0
+      ],
+      "id": "ee915771-0583-4b8e-b61f-ac3e0910b119",
+      "name": "OpenAI",
+      "credentials": {
+        "openAiApi": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const thresholdCTR = 1; // CTR < 1%\nconst thresholdCPA = 50; // CPA > $50\n\n// ✅ Get data from Google Sheets node specifically\nconst items = $('Google Sheets').all();\n\nlet topCampaign = null;\nlet underperforming = [];\nlet totalClicks = 0;\nlet totalConversions = 0;\nlet totalCost = 0;\n\n// Calculate totals and identify top campaign\nitems.forEach(item => {\n  const data = item.json;\n  \n  totalClicks += data.clicks;\n  totalConversions += data.conversions;\n  totalCost += data.cost;\n\n  // Top campaign by conversions\n  if (!topCampaign || data.conversions > topCampaign.conversions) {\n    topCampaign = data;\n  }\n\n  // Flag underperforming campaigns\n  if (data['ctr_%'] < thresholdCTR || data['cpa_$'] > thresholdCPA) {\n    underperforming.push({\n      name: data.campaign_name,\n      ctr: data['ctr_%'],\n      cpa: data['cpa_$']\n    });\n  }\n});\n\n// Generate campaign details for table\nconst tableData = items.map(item => {\n  const data = item.json;\n  let status = \"✅ Good\";\n\n  // Priority order for status assignment\n  if (data.campaign_name === topCampaign.campaign_name) {\n    status = \"✅ Top Performer\";\n  } else if (data['ctr_%'] > 3 && data['cpa_$'] < thresholdCPA) {\n    status = \"✅ Excellent CTR\";\n  } else if (data['cpa_$'] > thresholdCPA && data['ctr_%'] >= thresholdCTR) {\n    status = \"⚠️ High CPA\";\n  } else if (data['ctr_%'] < thresholdCTR || data['cpa_$'] > thresholdCPA) {\n    status = \"🚨 Underperforming\";\n  }\n\n  return {\n    campaign_name: data.campaign_name,\n    clicks: data.clicks,\n    impressions: data.impressions,\n    conversions: data.conversions,\n    cost: data.cost,\n    ctr: data['ctr_%'],\n    cpa: data['cpa_$'],\n    status: status\n  };\n});\n\n// Return structured data\nreturn [\n  {\n    json: {\n      campaigns: tableData,\n      topCampaign: topCampaign.campaign_name,\n      topCampaignCTR: topCampaign['ctr_%'],\n      topCampaignConversions: topCampaign.conversions,\n      underperforming: underperforming,\n      totalClicks: totalClicks,\n      totalConversions: totalConversions,\n      totalCost: totalCost,\n      campaignCount: items.length\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        0
+      ],
+      "id": "5607e752-af7a-40ab-86be-09148ac41f15",
+      "name": "Code"
+    },
+    {
+      "parameters": {
+        "jsCode": "// AI node output is in items[0].json.message.content\nlet aiRaw = items[0].json.message.content;\n\n// Remove ```json and ``` if present\naiRaw = aiRaw.replace(/```json|```/g, '').trim();\n\n// Parse as JSON\nlet aiData;\ntry {\n    aiData = JSON.parse(aiRaw);\n} catch (error) {\n    throw new Error(\"Failed to parse AI JSON output: \" + error.message);\n}\n\n// Return separate fields for next nodes\nreturn [\n    {\n        json: {\n            ai_summary: aiData.ai_summary,\n            recommendations: aiData.recommendations,\n            slack_summary: aiData.slack_summary\n        }\n    }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1456,
+        0
+      ],
+      "id": "78d4b703-606d-40dc-9bf5-d16863f4f0f4",
+      "name": "Code1"
+    },
+    {
+      "parameters": {
+        "folderId": "default",
+        "title": "=Week of {{ $now.format(\"yyyy-MM-dd\") }} - Weekly Report"
+      },
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [
+        1676,
+        0
+      ],
+      "id": "032efa57-d2f3-48e4-a636-556fbd53ab80",
+      "name": "Google Docs",
+      "credentials": {
+        "googleDocsOAuth2Api": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const campaigns = $('Code').item.json.campaigns;\n\n// Create tab-separated table that will convert to table in Docs\nconst headers = \"Campaign Name\\tClicks\\tImpressions\\tConversions\\tCost\\tCTR (%)\\tCPA ($)\\tPerformance Status\";\n\nconst rows = campaigns.map(c => \n  `${c.campaign_name}\\t${c.clicks.toLocaleString()}\\t${c.impressions.toLocaleString()}\\t${c.conversions}\\t$${c.cost.toLocaleString()}\\t${c.ctr.toFixed(2)}%\\t$${c.cpa.toFixed(2)}\\t${c.status}`\n).join('\\n');\n\nconst fullReport = `Weekly Campaign Performance Report\n\n${headers}\n${rows}\n\nAI-Generated Summary:\n${$('Code1').item.json.ai_summary}\n\nKey Recommendations:\n${$('Code1').item.json.recommendations}`;\n\nreturn [{\n  json: {\n    reportContent: fullReport,\n    docId: $('Google Docs').item.json.id\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1896,
+        0
+      ],
+      "id": "02af9ca4-b8eb-45ab-85dc-aed277182c0d",
+      "name": "Code3"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentURL": "={{ $('Google Docs').item.json.id }}",
+        "actionsUi": {
+          "actionFields": [
+            {
+              "action": "insert",
+              "text": "={{ $json.reportContent }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [
+        2116,
+        0
+      ],
+      "id": "6c0b74d5-1383-4b37-9287-1739ff8676fc",
+      "name": "Google Docs3",
+      "credentials": {
+        "googleDocsOAuth2Api": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_SLACK_CHANNEL_URL_OR_ID_HERE",
+          "mode": "url"
+        },
+        "text": "=📊 *Weekly Campaign Report Ready!*\n\n{{ $('Code1').item.json.slack_summary }}\n\n📈 Performance Overview:\n- Total Clicks: {{ $('Code').item.json.totalClicks.toLocaleString() }}\n- Total Conversions: {{ $('Code').item.json.totalConversions }}\n- Campaigns Tracked: {{ $('Code').item.json.campaignCount }}\n\n🏆 Top Performer: \n\n{{ $('Code').item.json.topCampaign }}\n\n📄 Full Report: \n\n{{ $('Code3').item.json.reportContent }}",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        2336,
+        0
+      ],
+      "id": "2de55c8d-1202-432c-9f20-5d1342c0922e",
+      "name": "Slack",
+      "webhookId": "",
+      "credentials": {
+        "slackApi": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "YOUR_SLACK_CHANNEL_URL_OR_ID_HERE",
+          "mode": "url"
+        },
+        "text": "=🚨 *Campaign Report Failed*\n\nThe weekly campaign data could not be retrieved from Google Sheets.\n\nError Time: {{ $now.format(\"yyyy-MM-DD HH:mm:ss\") }}\n\nPlease check the data source and try again.",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        640,
+        200
+      ],
+      "id": "ed2d6f1d-13e4-489b-885e-6eff55f13739",
+      "name": "Slack1",
+      "webhookId": "",
+      "credentials": {
+        "slackApi": {
+          "id": "",
+          "name": ""
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Function node type (not Function Item)\nreturn [\n  {\n    json: {\n      hasData: items.length > 0\n    }\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        100
+      ],
+      "id": "e4322019-d401-4095-8a76-492e2ee47241",
+      "name": "Code4"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9d0c7b12-d8de-4d07-8645-e857f19df2ac",
+              "leftValue": "={{ $json.hasData }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        420,
+        100
+      ],
+      "id": "ad18bd32-28e7-44f4-b840-724efe0cee4d",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $('Code').item.json;\n\n// Format campaigns as a string\nconst campaignsText = data.campaigns.map(c => \n  `${c.campaign_name}: ${c.clicks} clicks, ${c.conversions} conversions, CTR ${c.ctr}%, CPA $${c.cpa}, Status: ${c.status}`\n).join('\\n');\n\n// Format underperforming as a string\nconst underperformingText = data.underperforming.length > 0 \n  ? data.underperforming.map(u => `${u.name} (CPA: $${u.cpa})`).join(', ')\n  : 'None';\n\n// Create the full prompt\nconst prompt = `Here is this week's campaign data:\n\nTotal Campaigns: ${data.campaignCount}\nTotal Clicks: ${data.totalClicks.toLocaleString()}\nTotal Conversions: ${data.totalConversions}\nTotal Cost: $${data.totalCost.toLocaleString()}\n\nCampaign Details:\n${campaignsText}\n\nTop Campaign: ${data.topCampaign} (${data.topCampaignConversions} conversions, ${data.topCampaignCTR}% CTR)\n\nUnderperforming Campaigns: ${underperformingText}\n\nPlease generate a comprehensive analysis in JSON format. Follow this structure exactly:\n{\n  \"ai_summary\": \"Write a 2-3 sentence summary mentioning total clicks, conversions, campaign count, the top performer with specific metrics, and campaigns needing attention with their specific issues.\",\n  \"recommendations\": \"Provide 3 specific, actionable recommendations using emojis: 🏆 for scaling winners, ⚠️ for optimization needs, 🚨 for critical reviews. Format each recommendation on a new line.\",\n  \"slack_summary\": \"Write a brief 1-2 sentence summary suitable for Slack with key numbers and main action items.\"\n}\n\nImportant: Return ONLY valid JSON, no other text.`;\n\nreturn [{\n  json: {\n    prompt: prompt\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        860,
+        0
+      ],
+      "id": "42d8a4e8-7147-476c-b371-824afb8a134d",
+      "name": "Code5"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Code4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code": {
+      "main": [
+        [
+          {
+            "node": "Code5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI": {
+      "main": [
+        [
+          {
+            "node": "Code1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code1": {
+      "main": [
+        [
+          {
+            "node": "Google Docs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Docs": {
+      "main": [
+        [
+          {
+            "node": "Code3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code3": {
+      "main": [
+        [
+          {
+            "node": "Google Docs3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Docs3": {
+      "main": [
+        [
+          {
+            "node": "Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slack": {
+      "main": [
+        []
+      ]
+    },
+    "Code4": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Code",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code5": {
+      "main": [
+        [
+          {
+            "node": "OpenAI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "versionId": null,
+  "meta": null,
+  "id": "",
+  "tags": []
+}
